@@ -1,15 +1,15 @@
 ### Zentinelle Wiki
 
-**[Home](Home)**
+**[Home](Home.md)**
 
 #### Reference
-- [Architecture](Architecture)
-- [API Reference](API-Reference)
-- [Policy Reference](Policy-Reference)
-- [SDK Guide](SDK-Guide)
-- [Compliance Frameworks](Compliance-Frameworks)
-- [Deployment Guide](Deployment-Guide)
-- [Development Guide](Development-Guide)
+- [Architecture](Architecture.md)
+- [API Reference](API-Reference.md)
+- [Policy Reference](Policy-Reference.md)
+- [SDK Guide](SDK-Guide.md)
+- [Compliance Frameworks](Compliance-Frameworks.md)
+- [Deployment Guide](Deployment-Guide.md)
+- [Development Guide](Development-Guide.md)
 
 #### Links
 - [Repo](https://github.com/calliopeai/zentinelle)
