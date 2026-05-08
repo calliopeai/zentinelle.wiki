@@ -232,7 +232,7 @@ pipenv run isort --check-only .
 
 ## GraphQL Workflow
 
-Zentinelle exposes a single GraphQL endpoint at `POST /gql/zentinelle/` (see [api.md](API-Reference)).
+Zentinelle exposes a single GraphQL endpoint at `POST /gql/zentinelle/` (see [api.md](API-Reference.md)).
 
 ```bash
 # 1. Modify schema in backend/zentinelle/schema/
