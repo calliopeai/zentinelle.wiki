@@ -259,6 +259,46 @@ The SDK repo also carries framework adapters and runtime integrations under `plu
 
 Use the plugin-specific READMEs in the SDK repo when you want framework-native instrumentation rather than calling the core client directly.
 
+## OpenAI-Compatible Providers (Qwen, DeepSeek, and others)
+
+Providers that expose an OpenAI-compatible API (Qwen, DeepSeek, Mistral, Together AI, Groq, etc.) require no plugin and no new agent type. Point the client's base URL at Zentinelle's existing OpenAI proxy endpoint.
+
+**Python (openai SDK):**
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    api_key="<your-provider-key>",
+    base_url="http://localhost:8080/proxy/openai/v1",
+    default_headers={"X-Zentinelle-Key": "sk_agent_..."},
+)
+```
+
+**TypeScript:**
+
+```typescript
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: "<your-provider-key>",
+  baseURL: "http://localhost:8080/proxy/openai/v1",
+  defaultHeaders: { "X-Zentinelle-Key": "sk_agent_..." },
+});
+```
+
+**Environment variables** (works with any OpenAI-compatible SDK that respects these):
+
+```bash
+OPENAI_BASE_URL=http://localhost:8080/proxy/openai/v1
+OPENAI_API_KEY=<your-provider-key>
+# Inject the Zentinelle key via a custom header in your SDK init, or set it in zentinelle.yaml
+```
+
+Once routed through the proxy, all standard policy evaluation (rate limits, content filtering, model restrictions, output filters) applies. Interaction logs and token usage are recorded against the agent's `agent_id` regardless of which upstream provider is used.
+
+**Supported via this path:** Qwen (Alibaba), DeepSeek, Mistral, Together AI, Groq, Fireworks, Anyscale, Perplexity, and any other provider with an OpenAI-compatible `/v1/chat/completions` endpoint.
+
 ## Built-In Resilience
 
 Across languages, the SDKs provide the same operational baseline:
