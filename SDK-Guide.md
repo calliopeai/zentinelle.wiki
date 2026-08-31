@@ -251,18 +251,24 @@ The SDK repo also carries framework adapters and runtime integrations under `plu
 
 - `plugins/agent`
 - `plugins/agno`
+- `plugins/bee-agent`
 - `plugins/crewai`
+- `plugins/dspy`
 - `plugins/google-adk`
 - `plugins/haystack`
 - `plugins/langchain`
 - `plugins/letta`
 - `plugins/llamaindex`
+- `plugins/mistral-agents`
 - `plugins/ms-agent-framework`
 - `plugins/n8n`
 - `plugins/openai-agents`
 - `plugins/pydantic-ai`
 - `plugins/smolagents`
 - `plugins/vercel-ai`
+
+Spring AI is a Java integration and lives in the Java SDK rather than under
+`plugins/`: `ai.zentinelle.springai.ZentinelleAdvisor`.
 
 Use the plugin-specific READMEs in the SDK repo when you want framework-native instrumentation rather than calling the core client directly.
 
@@ -366,6 +372,49 @@ runtime and cannot be pre-empted by an agent's own callback.
 
 All six default to failing closed, and all take `fail_open=True` to prefer
 availability.
+
+### Tier 3 harnesses
+
+| Plugin | `agent_type` | Requests | Tool calls | How |
+|---|---|---|---|---|
+| `dspy` | `dspy` | enforced | enforced | subclassed `LM`, wrapped tool `func` |
+| `bee-agent` | `bee_agent` | enforced | enforced | emitter `start` listeners that raise |
+| `mistral-agents` | `mistral_agents` | enforced | **not possible** | the call site; the agent loop runs server-side |
+| Spring AI (Java) | `spring_ai` | enforced | n/a | a `CallAdvisor` that decides whether to call the chain |
+
+Qwen and DeepSeek get no `agent_type` and no plugin, on purpose. Both are
+OpenAI-compatible and reach the existing `/proxy/openai/` route unchanged, as
+described under *OpenAI-Compatible Providers* below; a separate value would
+name a distinction the gateway does not make.
+
+Two of these do not work the way they look:
+
+**DSPy.** `BaseCallback` has `on_lm_start` and `on_tool_start`, and neither can
+block. DSPy's dispatcher catches whatever a callback raises, logs it, and then
+calls the wrapped function anyway, so a governance callback would print a
+warning and let the request through. Enforcement is therefore a subclassed
+`dspy.LM` plus a wrapper around each tool's `func`. `ZentinelleCallback` exists
+for audit and is audit only.
+
+**Mistral Agents.** Server-side runtime: the agent loop and every server-side
+tool (web search, code interpreter, connectors) run on Mistral's
+infrastructure. There is no tool-call hook type in the SDK at all. What is
+enforceable is whether a request is sent, which `GovernedMistral` does at the
+call site. `install_request_hook()` covers every request through a client but
+reaches into a private attribute of the SDK and is documented as unsupported;
+it fails loudly if the internals move rather than leaving a deployment
+believing it is governed.
+
+**BeeAI** is the opposite case, and the only event system across all three
+tiers that genuinely refuses: a listener's exception is re-raised rather than
+logged, and `"start"` fires before the work.
+
+**Spring AI** is Java. `ChatClient.builder(model).defaultAdvisors(new
+ZentinelleAdvisor(client))` — the advisor decides whether to call
+`chain.nextCall(request)`, so a denial means the model is never reached. Only
+the blocking `CallAdvisor` half is implemented; streaming calls go through
+`StreamAdvisor`, which is a different design rather than the same one wrapped
+in a publisher, and should be routed through the gateway instead.
 
 ## OpenAI-Compatible Providers (Qwen, DeepSeek, and others)
 
