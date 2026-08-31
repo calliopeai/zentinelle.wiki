@@ -250,12 +250,18 @@ await client.DisposeAsync();
 The SDK repo also carries framework adapters and runtime integrations under `plugins/`, including:
 
 - `plugins/agent`
-- `plugins/langchain`
+- `plugins/agno`
 - `plugins/crewai`
+- `plugins/google-adk`
+- `plugins/haystack`
+- `plugins/langchain`
+- `plugins/letta`
 - `plugins/llamaindex`
 - `plugins/ms-agent-framework`
 - `plugins/n8n`
 - `plugins/openai-agents`
+- `plugins/pydantic-ai`
+- `plugins/smolagents`
 - `plugins/vercel-ai`
 
 Use the plugin-specific READMEs in the SDK repo when you want framework-native instrumentation rather than calling the core client directly.
@@ -311,6 +317,55 @@ This SDK calls the OpenAI Responses API by default, which names its token
 counts `input_tokens` / `output_tokens`. Gateways older than the fix in
 `gateway/usage.go` read only the Chat Completions names and metered these runs
 as zero, so cost policies and usage limits saw nothing. Run a current gateway.
+
+### Tier 2 harnesses
+
+Five more, added together. What matters when picking an integration is not the
+framework's popularity but how much of a run it can actually stop, and that
+varies more than the frameworks' marketing does.
+
+| Plugin | `agent_type` | Requests | Tool calls | How |
+|---|---|---|---|---|
+| `pydantic-ai` | `pydantic_ai` | enforced | enforced | capability hooks, awaited on the path to the call |
+| `agno` | `agno` | enforced | enforced | `pre_hooks` / `post_hooks` / `tool_hooks` |
+| `google-adk` | `google_adk` | enforced | enforced | an ADK plugin, covering every agent in the runner |
+| `haystack` | `haystack` | enforced | enforced (Agent only) | a wrapper component, plus a `before_tool` hook |
+| `smolagents` | `smolagents` | enforced | enforced | wrapping the model and each tool; no hooks exist |
+| `letta` | `letta` | enforced | **not possible** | the call site; the agent loop runs server-side |
+
+Three of these differ from what the framework's own docs would lead you to
+expect, and the difference is the deployment decision:
+
+**Agno.** The hooks must raise Agno's own `InputCheckError` / `OutputCheckError`.
+Agno catches and logs every other exception a hook raises, so a plugin raising
+anything else would look like it was enforcing while the run carried on, including
+when the control plane is unreachable and the check itself failed. The plugin
+raises the framework exceptions for exactly this reason.
+
+**smolagents.** There are no pre-execution hooks at all. `step_callbacks` fires
+after the model has answered and the tool has run, and `final_answer_checks`
+gates only the final answer. Enforcement is therefore by wrapping, and both the
+model wrapper and the tool wrappers are needed: a `CodeAgent` does not call
+tools through the agent, it writes Python that the executor runs with the tool
+objects in scope, so nothing sits between the model and a tool except the tool.
+
+**Letta.** The client is a REST wrapper around a server that runs the agent
+loop, so nothing client-side can veto a tool call or see a memory edit as it
+happens. What the plugin enforces is whether a message is sent at all, which is
+real; what it records is token usage and, by diffing around a call, memory
+block changes. Letta's own `requires_approval` flag is the only thing that
+stops a Letta tool call, and `require_tool_approval()` sets it, but that is
+Letta gating the tool rather than Zentinelle deciding. Anyone planning a Letta
+deployment should read `plugins/letta/README.md` before assuming otherwise.
+
+**Google ADK** denials are returned rather than raised. That is ADK's contract:
+a `before_*` callback returning non-`None` short-circuits what follows and the
+returned value becomes the result. The plugin registers at the ADK *plugin*
+layer rather than as per-agent callbacks, so it covers sub-agents created at
+runtime and cannot be pre-empted by an agent's own callback.
+
+All six default to failing closed, and all take `fail_open=True` to prefer
+availability.
 
 ## OpenAI-Compatible Providers (Qwen, DeepSeek, and others)
 
