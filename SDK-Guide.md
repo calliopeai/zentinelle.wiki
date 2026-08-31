@@ -255,9 +255,62 @@ The SDK repo also carries framework adapters and runtime integrations under `plu
 - `plugins/llamaindex`
 - `plugins/ms-agent-framework`
 - `plugins/n8n`
+- `plugins/openai-agents`
 - `plugins/vercel-ai`
 
 Use the plugin-specific READMEs in the SDK repo when you want framework-native instrumentation rather than calling the core client directly.
+
+### OpenAI Agents SDK
+
+`plugins/openai-agents`, `agent_type: openai_agents`.
+
+The Agents SDK has no single interception point, so the plugin uses four, and a
+governed deployment wants all of them:
+
+| Piece | Covers | Enforcing |
+|---|---|---|
+| `configure()` | every LLM call, including ones the SDK makes on its own account | yes, at the gateway |
+| `zentinelle_input_guardrail` | run input | yes, before the model is called |
+| `zentinelle_output_guardrail` | final output | yes, before the caller sees it |
+| `ZentinelleRunHooks` | tool calls, handoffs, tokens | yes, a denied tool does not run |
+| `ZentinelleTracingProcessor` | the run trace | records only |
+
+```python
+from agents import Agent, Runner
+from zentinelle import ZentinelleClient
+from zentinelle_openai_agents import (
+    ZentinelleRunHooks, configure,
+    zentinelle_input_guardrail, zentinelle_output_guardrail,
+)
+
+client = ZentinelleClient(api_key="sk_agent_...", agent_type="openai_agents")
+configure(gateway_url="https://zentinelle-gateway.internal", zentinelle_client=client)
+
+agent = Agent(
+    name="assistant",
+    instructions="Help the user.",
+    input_guardrails=[zentinelle_input_guardrail(client)],
+    output_guardrails=[zentinelle_output_guardrail(client)],
+)
+result = await Runner.run(agent, "...", hooks=ZentinelleRunHooks(client))
+```
+
+Three defaults differ from the stock SDK, deliberately:
+
+- **Traces are not sent to OpenAI.** The stock exporter uploads prompts, tool
+  arguments and outputs to OpenAI's trace store, which defeats the point of
+  running Zentinelle to keep that content inside your boundary. Opt back in with
+  `send_traces_to_openai=True`.
+- **Span contents are not recorded.** The audit trail carries the shape of a
+  run, not a second copy of the text; `include_span_data=True` records the text.
+- **The input guardrail runs before the agent, not in parallel with it.** The
+  SDK default is right for scoring and wrong for enforcement, since a parallel
+  denial arrives after the model call has been made.
+
+This SDK calls the OpenAI Responses API by default, which names its token
+counts `input_tokens` / `output_tokens`. Gateways older than the fix in
+`gateway/usage.go` read only the Chat Completions names and metered these runs
+as zero, so cost policies and usage limits saw nothing. Run a current gateway.
 
 ## OpenAI-Compatible Providers (Qwen, DeepSeek, and others)
 
