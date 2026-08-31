@@ -229,6 +229,76 @@ readinessProbe:
 
 ---
 
+## Usage Export to Calliope AI Billing
+
+The cross-mode path: a customer runs Zentinelle over their own keys and their
+own infrastructure (BYOK or on-prem) and is billed for the **governance control
+plane**, not for their tokens.
+
+**Off by default.** A self-hosted deployment must not start posting its usage
+anywhere because it was upgraded. An operator turns this on.
+
+```bash
+BILLING_EXPORT_ENABLED=true
+BILLING_EXPORT_URL=https://<client-cove-host>/api/billing/ingest
+BILLING_EXPORT_TOKEN=<bearer token>
+BILLING_MODE=governance_only     # or: resale
+BILLING_EXPORT_TIMEOUT=30        # seconds
+```
+
+Look before you switch it on:
+
+```bash
+python manage.py export_usage_to_billing --dry-run
+```
+
+That prints the exact batch that would be sent, and works while the export is
+still disabled, which is when the question is usually being asked.
+
+### What it sends, and what it does not
+
+Rows mirror Client Cove's `billing.AIUsage` so they reconcile into the same
+ledger the Managed path feeds: `organization`, `provider`, `model`,
+`input_tokens`, `output_tokens`, `total_tokens`, `cost`, `timestamp`, plus an
+`event_id` and the `billing_mode`.
+
+Counts and identifiers only. No prompts, no completions, no tool arguments —
+this runs inside a customer perimeter, and the point of that perimeter is that
+content does not leave it.
+
+Infrastructure metrics are not exported either. This path bills governance;
+CPU hours on a customer's own hardware are not ours to meter.
+
+### Design notes
+
+**Push, not pull.** Zentinelle here sits inside the customer's network. Pulling
+would need inbound reachability into that perimeter, which is frequently the
+exact thing an on-prem customer bought this to avoid. Push needs one outbound
+HTTPS rule, which a customer can read and approve.
+
+**`governance_only` is the default mode, and it sends `cost: 0`.** The customer
+already paid their own provider; the receiver prices the control plane. The
+default is the direction that under-bills if wrong, because charging a BYOK
+customer for tokens they bought themselves is not a recoverable mistake.
+
+**Delivery is at-least-once.** Rows are marked exported only after the ingest
+accepts the batch, so a refused or unreachable ingest leaves the usage to be
+retried rather than losing it. Each row carries a deterministic `event_id`
+derived from tenant, request id, provider, model and timestamp, so a replay is
+a duplicate the receiver can drop rather than usage billed twice.
+
+The Celery task logs and returns on failure rather than retrying: the rows are
+still pending either way, and a retry storm against an ingest that is already
+struggling helps nobody. The next scheduled run (every 15 minutes) picks them
+up.
+
+### Not decided here
+
+The **governance fee model** — seat, metered, or tier — is a pricing decision
+and lives in Client Cove's billing config alongside the Managed tiers. Nothing
+in the export assumes an answer: it reports what was used and marks the mode,
+and the receiver prices it.
+
 ## Monitoring
 
 Built-in observability:
